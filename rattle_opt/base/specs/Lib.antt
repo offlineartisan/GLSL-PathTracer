@@ -1,0 +1,51 @@
+-- SPDX-License-Identifier: MIT
+-- Regime B IEEE-754 binary32 specifications for GLSL-PathTracer EnvironmentMap::BuildCDF.
+-- Reuses lane/canonicalization helpers from `@rattle_dsp_proofs//dsp_core`.
+
+pub mod Lemmas
+
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, zero32
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use Float, binary32, canonicalize
+from std.List use List
+
+-- Exact IEEE-754 binary32 bit patterns for C++ literals in src/core/EnvironmentMap.cpp:35:
+--   0.212671f = 0x3e59c66d (1046070893)
+--   0.715160f = 0x3f3714ba (1060574394)
+--   0.072169f = 0x3d93cd57 (1033096535)
+abbrev pub lum_kr : Float
+lum_kr = of_bits binary32 1046070893
+
+abbrev pub lum_kg : Float
+lum_kg = of_bits binary32 1060574394
+
+abbrev pub lum_kb : Float
+lum_kb = of_bits binary32 1033096535
+
+-- Rec.709 luminance in exact left-to-right non-FMA IEEE-754 binary32 order.
+abbrev pub luminance32 : Float → Float → Float → Float
+luminance32 r g b =
+    add binary32
+        (add binary32 (mul binary32 lum_kr r) (mul binary32 lum_kg g))
+        (mul binary32 lum_kb b)
+
+-- Luminance of packed RGB pixel `i` in a flattened RGB float slice.
+abbrev pub pixel_lum : List Float → ℕ → Float
+pixel_lum img i =
+    luminance32
+        (lane_f32 img (i * 3))
+        (lane_f32 img (i * 3 + 1))
+        (lane_f32 img (i * 3 + 2))
+
+-- Inclusive sequential IEEE-754 binary32 prefix sum of pixel luminances at index `k`.
+abbrev pub cdf_prefix : List Float → ℕ → Float
+cdf_prefix img zero = pixel_lum img 0
+cdf_prefix img (suc k) = add binary32 (cdf_prefix img k) (pixel_lum img (suc k))
+
+-- Canonicalized total sum for `n` pixels (`+0.0f` when `n == 0`).
+abbrev pub cdf_total : List Float → ℕ → Float
+cdf_total _ zero = zero32
+cdf_total img (suc k) = canonicalize (cdf_prefix img k)

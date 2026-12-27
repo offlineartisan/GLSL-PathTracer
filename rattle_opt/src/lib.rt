@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `glsl_pathtracer_base` and `glsl_pathtracer_opt` kernels.
+
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glsl_pathtracer_rattle_build_cdf_base(
+    width: usize,
+    height: usize,
+    img: &[f32],
+    cdf: &mut [f32],
+) -> f32
+    requires {
+        (width * height ≤ length cdf.old)
+        × (width * height * 3 ≤ length img.now)
+    }
+    ensures {
+        length cdf.new ≡ length cdf.old
+    }
+{
+    glsl_pathtracer_base::build_cdf_base(width, height, img, cdf)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn glsl_pathtracer_rattle_build_cdf_opt(
+    width: usize,
+    height: usize,
+    img: &[f32],
+    cdf: &mut [f32],
+) -> f32
+    requires {
+        (width * height ≤ length cdf.old)
+        × (width * height * 3 ≤ length img.now)
+    }
+    ensures {
+        length cdf.new ≡ length cdf.old
+    }
+{
+    glsl_pathtracer_opt::build_cdf_opt(width, height, img, cdf)
+}

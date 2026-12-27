@@ -1,0 +1,4 @@
+-- SPDX-License-Identifier: MIT
+-- Re-export exact Regime B specs from `glsl_pathtracer_base` with zero duplication.
+
+pub from Rattle.glsl_pathtracer_base.specs use cdf_prefix, cdf_total, clane_f32, lane_f32, luminance32, pixel_lum, zero32

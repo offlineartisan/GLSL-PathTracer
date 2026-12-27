@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline two-pass EnvironmentMap::BuildCDF model matching upstream
+//! `src/core/EnvironmentMap.cpp:33-61` under Regime B (exact IEEE-754 binary32 order).
+
+use dsp_core::{add32, mul32};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+/// Exact IEEE-754 binary32 bit pattern for `0.212671f`.
+pub const LUM_KR_BITS: u32 = 0x3e59_c66d;
+/// Exact IEEE-754 binary32 bit pattern for `0.715160f`.
+pub const LUM_KG_BITS: u32 = 0x3f37_14ba;
+/// Exact IEEE-754 binary32 bit pattern for `0.072169f`.
+pub const LUM_KB_BITS: u32 = 0x3d93_cd57;
+
+/// Rec.709 luminance in exact non-FMA left-to-right binary32 order.
+#[inline(always)]
+pub fn luminance32(r: f32, g: f32, b: f32) -> f32
+    ensures { canonicalize result ≡ specs.luminance32 r g b }
+{
+    let kr = f32::from_bits(LUM_KR_BITS);
+    let kg = f32::from_bits(LUM_KG_BITS);
+    let kb = f32::from_bits(LUM_KB_BITS);
+    let tr = mul32(kr, r);
+    let tg = mul32(kg, g);
+    let tb = mul32(kb, b);
+    add32(add32(tr, tg), tb)
+}
+
+/// Two-pass baseline matching upstream `EnvironmentMap::BuildCDF`:
+/// allocates a temporary `weights` buffer, populates row-major luminances,
+/// then computes the sequential inclusive prefix sum into `cdf`.
+#[total]
+pub fn build_cdf_base(width: usize, height: usize, img: &[f32], cdf: &mut [f32]) -> f32
+    requires {
+        (width * height ≤ length cdf.old)
+        × (width * height * 3 ≤ length img.now)
+    }
+    ensures {
+        (length cdf.new ≡ length cdf.old)
+        × ((i : ℕ) → i < width * height → specs.clane_f32 cdf.new i ≡ canonicalize (specs.cdf_prefix img.now i))
+        × (canonicalize result ≡ specs.cdf_total img.now (width * height))
+    }
+{
+    if width == 0 || height == 0 {
+        return f32::from_bits(0);
+    }
+    let num_pixels = width * height;
+    let mut weights: Vec<f32> = Vec::with_capacity(num_pixels);
+    let mut v: usize = 0;
+    while v < height {
+        let row_base = v * width;
+        let mut u: usize = 0;
+        while u < width {
+            let px = row_base + u;
+            let img_idx = px * 3;
+            let l = luminance32(img[img_idx], img[img_idx + 1], img[img_idx + 2]);
+            weights.push(l);
+            u += 1;
+        }
+        v += 1;
+    }
+
+    cdf[0] = weights[0];
+    let mut i: usize = 1;
+    while i < num_pixels {
+        let prev = cdf[i - 1];
+        let w = weights[i];
+        cdf[i] = add32(prev, w);
+        i += 1;
+    }
+
+    cdf[num_pixels - 1]
+}
+
+#[test]
+fn test_base_empty()
+    panics_only_if { ⊤ }
+{
+    let img: [f32; 3] = [1.0, 2.0, 3.0];
+    let mut cdf: [f32; 1] = [f32::from_bits(0xdead_beef)];
+    let s0 = build_cdf_base(0, 0, &img, &mut cdf);
+    assert!(s0.to_bits() == 0);
+    assert!(cdf[0].to_bits() == 0xdead_beef);
+    let s1 = build_cdf_base(0, 1, &img, &mut cdf);
+    assert!(s1.to_bits() == 0);
+    let s2 = build_cdf_base(1, 0, &img, &mut cdf);
+    assert!(s2.to_bits() == 0);
+}
+
+#[test]
+fn test_base_small_and_signed_zero()
+    panics_only_if { ⊤ }
+{
+    // 1x1 with -0.0 preserves signed zero in cdf[0]
+    let nz = f32::from_bits(0x8000_0000);
+    let img0: [f32; 3] = [nz, nz, nz];
+    let mut cdf0: [f32; 1] = [0.0];
+    let s0 = build_cdf_base(1, 1, &img0, &mut cdf0);
+    assert!(cdf0[0].to_bits() == 0x8000_0000);
+    assert!(s0.to_bits() == 0x8000_0000);
+
+    // 2x2 unit basis pixels: R, G, B, white
+    let img: [f32; 12] = [
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0,
+        1.0, 1.0, 1.0,
+    ];
+    let mut cdf: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
+    let total = build_cdf_base(2, 2, &img, &mut cdf);
+    assert!(cdf[0].to_bits() == LUM_KR_BITS);
+    assert!(total.to_bits() == cdf[3].to_bits());
+    // Note: in IEEE-754 f32, (kr + kg) + kb = 1.0f exactly? Let's verify exact sum!
+    let expected1 = add32(f32::from_bits(LUM_KR_BITS), f32::from_bits(LUM_KG_BITS));
+    let expected2 = add32(expected1, f32::from_bits(LUM_KB_BITS));
+    let expected_white = luminance32(1.0, 1.0, 1.0);
+    let expected3 = add32(expected2, expected_white);
+    assert!(cdf[1].to_bits() == expected1.to_bits());
+    assert!(cdf[2].to_bits() == expected2.to_bits());
+    assert!(cdf[3].to_bits() == expected3.to_bits());
+}
+

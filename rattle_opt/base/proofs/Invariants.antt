@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.dsp_core.specs.Lanes use clane_f32
+from Rattle.glsl_pathtracer_base.crate.given use build_cdf_base-given
+from Rattle.glsl_pathtracer_base.specs use cdf_prefix, pixel_lum
+from RattleGenerated.Prelude use length, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleIeee.Float use canonicalize
+
+abbrev pub build_cdf_base {𝓁} : build_cdf_base-given {𝓁, _}
+build_cdf_base = record {
+  loop-v = λ now.
+    (now.v ≤ now.height)
+    × (now.num_pixels ≡ now.width * now.height)
+    × (length now.weights ≡ now.v * now.width)
+    × ((i : ℕ) → i < now.v * now.width → clane_f32 now.weights i ≡ canonicalize (pixel_lum now.img.now i))
+    × (length now.cdf.old ≡ length now.args.cdf.old);
+  loop-v-measure = λ now. now.height - now.v;
+  loop-u = λ now.
+    (now.v < now.height)
+    × (now.u ≤ now.width)
+    × (now.row_base ≡ now.v * now.width)
+    × (now.num_pixels ≡ now.width * now.height)
+    × (length now.weights ≡ now.v * now.width + now.u)
+    × ((i : ℕ) → i < now.v * now.width + now.u → clane_f32 now.weights i ≡ canonicalize (pixel_lum now.img.now i))
+    × (length now.cdf.old ≡ length now.args.cdf.old);
+  loop-u-measure = λ now. now.width - now.u;
+  loop-i = λ now.
+    (1 ≤ now.i)
+    × (now.i ≤ now.num_pixels)
+    × (now.num_pixels ≡ now.width * now.height)
+    × (length now.weights ≡ now.num_pixels)
+    × (length now.cdf.old ≡ length now.args.cdf.old)
+    × ((k : ℕ) → k < now.num_pixels → clane_f32 now.weights k ≡ canonicalize (pixel_lum now.img.now k))
+    × ((j : ℕ) → j < now.i → clane_f32 now.cdf.old j ≡ canonicalize (cdf_prefix now.img.now j));
+  loop-i-measure = λ now. now.num_pixels - now.i;
+}

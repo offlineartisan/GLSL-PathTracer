@@ -1,0 +1,38 @@
+-- SPDX-License-Identifier: MIT
+-- Helper lemmas shared by glsl_pathtracer_base and glsl_pathtracer_opt.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.dsp_core.specs.Lanes use clane_f32
+from Rattle.glsl_pathtracer_base.specs use cdf_prefix, pixel_lum
+from RattleGenerated.Prelude use List, ℕ, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, length
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use Float, binary32, canonical_nan, canonicalize
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-set-ne, get_or-set_same
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌
+
+pub elem_f32_to_get_or :
+    (xs : List Float) (i : ℕ) (v d : Float) → get_elem? xs i ≡ some v → get_or xs i d ≡ v
+elem_f32_to_get_or xs i v d h =
+    let hlt = at_bound xs i h in
+    let heq = sym (get_elem?-eq-get_or xs d hlt) ∙ h in
+    grind heq
+
+pub cdf_prefix_step :
+    (img : List Float) (i : ℕ) → 1 ≤ i
+    → cdf_prefix img i ≡ add binary32 (cdf_prefix img (i - 1)) (pixel_lum img i)
+cdf_prefix_step _ zero h = absurd (omega only h)
+cdf_prefix_step img (suc k) _ =
+    let hk : suc k - 1 ≡ k = omega in
+    ap (λ t. add binary32 (cdf_prefix img t) (pixel_lum img (suc k))) (sym hk)
+
+pub clane_set_same :
+    (xs : List Float) (i : ℕ) (v : Float) → i < length xs
+    → clane_f32 (native.List.set xs i v) i ≡ canonicalize v
+clane_set_same xs i v hi = ap canonicalize (get_or-set_same xs i v canonical_nan hi)
+
+pub clane_set_other :
+    (xs : List Float) (i k : ℕ) (v : Float) → k ≢ i
+    → clane_f32 (native.List.set xs i v) k ≡ clane_f32 xs k
+clane_set_other xs i k v hne = ap canonicalize (get_or-set-ne xs i k v canonical_nan (λ e. hne (sym e)))

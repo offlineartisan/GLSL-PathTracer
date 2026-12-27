@@ -1,0 +1,70 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-l, add-canon-r, canon, canon-idem
+from Rattle.glsl_pathtracer_base.specs use cdf_prefix, luminance32, pixel_lum
+from Rattle.glsl_pathtracer_base.specs.Lemmas use cdf_prefix_step, clane_set_other, clane_set_same, elem_f32_to_get_or
+from Rattle.glsl_pathtracer_opt.crate.needs use build_cdf_opt-loop-i-preserved-goal
+from RattleGenerated.Prelude use length, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use binary32, canonical_nan, canonicalize
+from native.List use elements, lengths, set
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_elements, canon, elements, lengths, cdf_prefix_step)
+
+pub build_cdf_opt-loop-i-preserved {𝓁} : build_cdf_opt-loop-i-preserved-goal {𝓁}
+build_cdf_opt-loop-i-preserved known =
+    let hinv = known.loop-i.invariant in
+    let hi_ge1 : 1 ≤ known.loop-i.i = hinv.0 in
+    let hi_lt : known.loop-i.i < known.num_pixels.result = known.loop-i-test.is in
+    let hnp : known.num_pixels.result ≡ known.args.width * known.args.height = hinv.2 in
+    let hidx : known.loop-i.img_idx ≡ known.loop-i.i * 3 = hinv.3 in
+    let hlen_cdf : length known.loop-i.cdf ≡ length known.args.cdf.old = hinv.4 in
+    let hreq_cdf : known.args.width * known.args.height ≤ length known.args.cdf.old = known.requires.0 in
+    let hsum : canonicalize known.loop-i.sum ≡ canonicalize (cdf_prefix known.args.img.now (known.loop-i.i - 1)) =
+        hinv.5 in
+    let hcdf_all = hinv.6 in
+    let h0 = elem_f32_to_get_or known.args.img.now known.loop-i.img_idx known.element-img-4.value canonical_nan known.element-img-4.is in
+    let h1 = elem_f32_to_get_or known.args.img.now (known.loop-i.img_idx + 1) known.element-img-5.value canonical_nan known.element-img-5.is in
+    let h2 = elem_f32_to_get_or known.args.img.now (known.loop-i.img_idx + 2) known.element-img-6.value canonical_nan known.element-img-6.is in
+    let hlum_eq : luminance32 known.element-img-4.value known.element-img-5.value known.element-img-6.value
+                  ≡ pixel_lum known.args.img.now known.loop-i.i =
+        ap (λ x. luminance32 x known.element-img-5.value known.element-img-6.value) (sym h0 ∙ ap (lane_f32 known.args.img.now) hidx)
+        ∙ ap (λ y. luminance32 (lane_f32 known.args.img.now (known.loop-i.i * 3)) y known.element-img-6.value) (sym h1 ∙ ap (λ t. lane_f32 known.args.img.now (t + 1)) hidx)
+        ∙ ap (λ z. luminance32 (lane_f32 known.args.img.now (known.loop-i.i * 3)) (lane_f32 known.args.img.now (known.loop-i.i * 3 + 1)) z) (sym h2 ∙ ap (λ t. lane_f32 known.args.img.now (t + 2)) hidx) in
+    let h_new_raw : canonicalize known.add32-sum.result ≡ cdf_prefix known.args.img.now known.loop-i.i =
+        known.add32-sum.ensures.value
+        ∙ sym (add-canon-l binary32 known.loop-i.sum known.luminance32-w.result)
+        ∙ ap (λ x. add binary32 x known.luminance32-w.result) hsum
+        ∙ add-canon-l binary32 (cdf_prefix known.args.img.now (known.loop-i.i - 1)) known.luminance32-w.result
+        ∙ sym (add-canon-r binary32 (cdf_prefix known.args.img.now (known.loop-i.i - 1)) known.luminance32-w.result)
+        ∙ ap (λ y. add binary32 (cdf_prefix known.args.img.now (known.loop-i.i - 1)) y) known.luminance32-w.ensures.value
+        ∙ ap (λ y. add binary32 (cdf_prefix known.args.img.now (known.loop-i.i - 1)) y) hlum_eq
+        ∙ sym (cdf_prefix_step known.args.img.now known.loop-i.i hi_ge1) in
+    let h_new_sum : canonicalize known.add32-sum.result ≡ canonicalize (cdf_prefix known.args.img.now known.loop-i.i) =
+        sym (canon-idem known.add32-sum.result) ∙ ap canonicalize h_new_raw in
+    let hi_sub : known.loop-i.i ≡ known.i.result - 1 = omega known.i.is in
+    ( omega (hi_ge1, known.i.is)
+    , omega (hi_lt, known.i.is)
+    , hnp
+    , omega (hidx, known.img_idx.is, known.i.is)
+    , grind (lengths, hlen_cdf)
+    , h_new_sum ∙ ap (λ k. canonicalize (cdf_prefix known.args.img.now k)) hi_sub
+    , λ j hj.
+        let cases : (j < known.loop-i.i) ⊎ (j ≡ known.loop-i.i) = omega (hj, known.i.is) in
+        elim cases [
+          inl jlt ↦
+            clane_set_other known.loop-i.cdf known.loop-i.i j known.add32-sum.result (omega jlt)
+            ∙ hcdf_all j jlt
+        | inr jeq ↦
+            ap (λ k. clane_f32 (set known.loop-i.cdf known.loop-i.i known.add32-sum.result) k) jeq
+            ∙ clane_set_same known.loop-i.cdf known.loop-i.i known.add32-sum.result (omega (hi_lt, hnp, hreq_cdf, hlen_cdf))
+            ∙ h_new_sum
+            ∙ ap (λ k. canonicalize (cdf_prefix known.args.img.now k)) (sym jeq)
+        ]
+    )

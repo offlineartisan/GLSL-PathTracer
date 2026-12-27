@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized single-pass fused `EnvironmentMap::BuildCDF` kernel (Regime B, 0 ULP).
+//! Eliminates the temporary `width * height` float allocation and the second full-image
+//! memory sweep while preserving the exact IEEE-754 binary32 operation order.
+
+use dsp_core::add32;
+use glsl_pathtracer_base::luminance32;
+
+ghost { from RattleIeee.Float use canonicalize };
+
+/// Single-pass fused CDF builder: zero heap allocation, one streaming pass over `img`,
+/// identical IEEE-754 binary32 output to `build_cdf_base` (up to NaN canonicalization).
+#[total]
+pub fn build_cdf_opt(width: usize, height: usize, img: &[f32], cdf: &mut [f32]) -> f32
+    requires {
+        (width * height ≤ length cdf.old)
+        × (width * height * 3 ≤ length img.now)
+    }
+    ensures {
+        (length cdf.new ≡ length cdf.old)
+        × ((i : ℕ) → i < width * height → specs.clane_f32 cdf.new i ≡ canonicalize (specs.cdf_prefix img.now i))
+        × (canonicalize result ≡ specs.cdf_total img.now (width * height))
+    }
+{
+    if width == 0 || height == 0 {
+        return f32::from_bits(0);
+    }
+    let num_pixels = width * height;
+    let mut sum = luminance32(img[0], img[1], img[2]);
+    cdf[0] = sum;
+
+    let mut i: usize = 1;
+    let mut img_idx: usize = 3;
+    while i < num_pixels {
+        let w = luminance32(img[img_idx], img[img_idx + 1], img[img_idx + 2]);
+        sum = add32(sum, w);
+        cdf[i] = sum;
+        i += 1;
+        img_idx += 3;
+    }
+
+    sum
+}
+
+#[test]
+fn test_opt_matches_base()
+    panics_only_if { ⊤ }
+{
+    let img: [f32; 21] = [
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0,
+        0.5, 2.25, 4.0,
+        100.0, 50.0, 25.0,
+        0.0, 0.0, 0.0,
+        -1.0, 3.0, 0.25,
+    ];
+    let mut cdf_b: [f32; 7] = [0.0; 7];
+    let mut cdf_o: [f32; 7] = [0.0; 7];
+    let sb = glsl_pathtracer_base::build_cdf_base(7, 1, &img, &mut cdf_b);
+    let so = build_cdf_opt(7, 1, &img, &mut cdf_o);
+    assert!(sb.to_bits() == so.to_bits());
+    assert!(cdf_b[0].to_bits() == cdf_o[0].to_bits());
+    assert!(cdf_b[1].to_bits() == cdf_o[1].to_bits());
+    assert!(cdf_b[2].to_bits() == cdf_o[2].to_bits());
+    assert!(cdf_b[3].to_bits() == cdf_o[3].to_bits());
+    assert!(cdf_b[4].to_bits() == cdf_o[4].to_bits());
+    assert!(cdf_b[5].to_bits() == cdf_o[5].to_bits());
+    assert!(cdf_b[6].to_bits() == cdf_o[6].to_bits());
+
+    // 1x7 shape + empty checks
+    let sb2 = glsl_pathtracer_base::build_cdf_base(1, 7, &img, &mut cdf_b);
+    let so2 = build_cdf_opt(1, 7, &img, &mut cdf_o);
+    assert!(sb2.to_bits() == so2.to_bits());
+    let se = build_cdf_opt(0, 7, &img, &mut cdf_o);
+    assert!(se.to_bits() == 0);
+}
+

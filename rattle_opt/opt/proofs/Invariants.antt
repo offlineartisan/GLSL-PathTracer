@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: MIT
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.dsp_core.specs.Lanes use clane_f32
+from Rattle.glsl_pathtracer_base.specs use cdf_prefix
+from Rattle.glsl_pathtracer_opt.crate.given use build_cdf_opt-given
+from RattleGenerated.Prelude use length, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleIeee.Float use canonicalize
+
+abbrev pub build_cdf_opt {𝓁} : build_cdf_opt-given {𝓁, _}
+build_cdf_opt = record {
+  loop-i = λ now.
+    (1 ≤ now.i)
+    × (now.i ≤ now.num_pixels)
+    × (now.num_pixels ≡ now.width * now.height)
+    × (now.img_idx ≡ now.i * 3)
+    × (length now.cdf.old ≡ length now.args.cdf.old)
+    × (canonicalize now.sum ≡ canonicalize (cdf_prefix now.img.now (now.i - 1)))
+    × ((j : ℕ) → j < now.i → clane_f32 now.cdf.old j ≡ canonicalize (cdf_prefix now.img.now j));
+  loop-i-measure = λ now. now.num_pixels - now.i;
+}
