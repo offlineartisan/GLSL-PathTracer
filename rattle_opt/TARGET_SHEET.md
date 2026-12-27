@@ -2,7 +2,7 @@
 
 - **Upstream repo:** `https://github.com/knightcrawler25/GLSL-PathTracer`
 - **Default / PR base branch:** `master`
-- **Fork scratchpad checkout:** `/home/offlineartisan/code/rattle-scratchpad/GLSL-PathTracer`
+- **Fork scratchpad checkout:** `<repo>`
 - **Root license:** `MIT` ([LICENSE](../LICENSE))
 - **Target file licenses:** `MIT` ([src/core/EnvironmentMap.h](../src/core/EnvironmentMap.h), [src/core/EnvironmentMap.cpp](../src/core/EnvironmentMap.cpp))
 - **AI policy:** None found (no `CONTRIBUTING*`, `AGENTS.md`, `CLAUDE.md`, or `.github/` in repository).
